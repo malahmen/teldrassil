@@ -451,11 +451,11 @@ bot in five a tank, one in five a healer, at this population.
   level); `"random"`, the default, rolls them. It too takes a fresh population
   to apply to bots that exist already.
 
-teldrassil carries seventy-two changes to playerbots (`templates/patches/playerbots/`)
+teldrassil carries seventy-four changes to playerbots (`templates/patches/playerbots/`)
 and thirteen to the core (`templates/patches/mangos-classic/`), applied in order
 before every build to the pinned upstreams - together they make kalimdor's tree
 exactly (checked: the stack on kalimdor's untouched import gives kalimdor
-`4df5382`, both trees; see the newest patches below). Sources that are
+`1914a86`, both trees; see the newest patches below). Sources that are
 kalimdor itself (`PROVENANCE.md` at their root - `SOURCE_REPO`, or
 `SOURCE_DIR` on a kalimdor clone) commit their changes: nothing is applied to them or taken off, so a kalimdor branch ahead
 of the stack builds as it is (Kamino 290).
@@ -741,6 +741,20 @@ on `SSH_HOST` the server's image applies its own (Kamino 298).
   less, as the server - unsold items vanish instead of being mailed to a
   random bot - and buys only as its own character (`AhBot.GUID`), if set.
   (Kamino 273, 2026-11-09.)
+- **playerbots 0074:** the Wailing Caverns escort - the group rests to
+  full before it starts, as after a boss (5 minutes at most), and a failed
+  try despawns what the dead Disciple of Naralex summoned (the last try's
+  Mutanus) before he is respawned. Its world SQL, `templates/sql/0007`,
+  moves the Disciple's point 13 off point 12, where he stood for good when
+  no Deviate Ravager of the first ambush went for him. (kalimdor #86,
+  2026-11-28.)
+- **playerbots 0073:** a run's marks on the way in too (a mob held there
+  is broken by the tank last, not held for good); a crowd-control mark
+  released never held is not given to that mob again that fight; hunters
+  get no mark and lay no trap in a run's fight - one Freezing Trap laid at
+  the pull of a pack, for the pulled mob to run into - and Scare Beast
+  only on a beast on a hunter dying with Feign Death on cooldown; the skull
+  logged as it moves. (kalimdor #85, Kamino 299, 2026-11-28.)
 - **core 0013:** a run cut off by a stop counts its bosses left - the
   world start marked it unfinished with none left; now its bosses less those
   killed in its copy while it was on, as a run given up counts them, and runs

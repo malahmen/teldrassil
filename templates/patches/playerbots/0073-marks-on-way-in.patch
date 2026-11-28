@@ -1,0 +1,368 @@
+diff --git a/playerbot/strategy/actions/PullActions.cpp b/playerbot/strategy/actions/PullActions.cpp
+index de43eaf..c921a5b 100644
+--- a/playerbot/strategy/actions/PullActions.cpp
++++ b/playerbot/strategy/actions/PullActions.cpp
+@@ -4,6 +4,7 @@
+ #include "playerbot/strategy/values/AttackersValue.h"
+ #include "PullActions.h"
+ #include "playerbot/strategy/values/PositionValue.h"
++#include "playerbot/strategy/values/DungeonRun.h"
+ 
+ using namespace ai;
+ 
+@@ -101,6 +102,17 @@ bool PullStartAction::Execute(Event& event)
+                     SetDuration(3000);
+             }
+ 
++            // kalimdor (Kamino 299): a hunter pulling a pack on a run lays
++            // its Freezing Trap at its feet first, for the pulled mob to run
++            // into - its one crowd control of the fight.
++            if (result && DungeonRun::OpeningTrap(bot, target) && ai->DoSpecificAction("freezing trap", event, true))
++            {
++                sLog.outString("Bot #%d %s:%d <%s>: lays a Freezing Trap before pulling %s (%u)", bot->GetGUIDLow(),
++                    bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), target->GetName(),
++                    target->GetTypeId() == TYPEID_UNIT ? static_cast<Creature*>(target)->GetDbGuid() : 0);
++                SetDuration(3000);
++            }
++
+             // Set the pet on passive mode during the pull
+             Pet* pet = bot->GetPet();
+             if (pet)
+diff --git a/playerbot/strategy/hunter/HunterActions.cpp b/playerbot/strategy/hunter/HunterActions.cpp
+index 55df0b9..aa6d61e 100644
+--- a/playerbot/strategy/hunter/HunterActions.cpp
++++ b/playerbot/strategy/hunter/HunterActions.cpp
+@@ -5,6 +5,23 @@
+ 
+ using namespace ai;
+ 
++Unit* ai::DyingHuntersBeast(Player* bot)
++{
++    PlayerbotAI* ai = bot ? bot->GetPlayerbotAI() : nullptr;
++    if (!ai || !bot->IsAlive() || bot->GetHealthPercent() >= sPlayerbotAIConfig.lowHealth)
++        return nullptr;
++    // Feign Death still to hand: that first.
++    if (bot->HasSpell(5384) && sServerFacade.IsSpellReady(bot, 5384))
++        return nullptr;
++    Unit* beast = nullptr;
++    for (Unit* attacker : bot->getAttackers())
++        if (attacker && attacker->IsAlive() && attacker->GetVictim() == bot && attacker->GetTypeId() == TYPEID_UNIT &&
++            static_cast<Creature*>(attacker)->GetCreatureType() == CREATURE_TYPE_BEAST && !ai->HasAura("scare beast", attacker) &&
++            (!beast || attacker->GetDistance(bot) < beast->GetDistance(bot)))
++            beast = attacker;
++    return beast;
++}
++
+ bool CastSerpentStingAction::isUseful()
+ {
+     return CastRangedDebuffSpellAction::isUseful() && AI_VALUE2(uint8, "health", GetTargetName()) > 50 && (!(AI_VALUE2(uint8, "mana", GetTargetName()) >= 10) || (ai->HasStrategy("sting serpent", BotState::BOT_STATE_COMBAT)));
+diff --git a/playerbot/strategy/hunter/HunterActions.h b/playerbot/strategy/hunter/HunterActions.h
+index 94a41d7..c36baca 100644
+--- a/playerbot/strategy/hunter/HunterActions.h
++++ b/playerbot/strategy/hunter/HunterActions.h
+@@ -248,10 +248,16 @@ public:
+         CastScareBeastAction(PlayerbotAI* ai) : CastSpellAction(ai, "scare beast") {}
+     };
+ 
++    // kalimdor: a beast on a dying hunter with no Feign Death left - its
++    // only use of Scare Beast (ScareBeastTrigger); null if none.
++    Unit* DyingHuntersBeast(Player* bot);
++
+     class CastScareBeastCcAction : public CastCrowdControlSpellAction
+     {
+     public:
+         CastScareBeastCcAction(PlayerbotAI* ai) : CastCrowdControlSpellAction(ai, "scare beast") {}
++        // kalimdor: the beast on the hunter, not a crowd-control pick.
++        Unit* GetTarget() override { return DyingHuntersBeast(bot); }
+     };
+ 
+     BUFF_ACTION(IntimidationAction, "intimidation");
+diff --git a/playerbot/strategy/hunter/HunterTriggers.cpp b/playerbot/strategy/hunter/HunterTriggers.cpp
+index 0c18cc5..972035e 100644
+--- a/playerbot/strategy/hunter/HunterTriggers.cpp
++++ b/playerbot/strategy/hunter/HunterTriggers.cpp
+@@ -2,9 +2,35 @@
+ #include "playerbot/playerbot.h"
+ #include "HunterTriggers.h"
+ #include "HunterActions.h"
++#include "playerbot/strategy/values/DungeonRun.h"
+ 
+ using namespace ai;
+ 
++bool FreezingTrapTrigger::IsActive()
++{
++    // kalimdor (Kamino 299): on a run a hunter's trap is laid at the pull
++    // only (DungeonRun::OpeningTrap) - in the fight it was never walked
++    // into, its hunter running to mobs and feigning death all fight.
++    if (DungeonRun::RunOrWayIn(bot))
++        return false;
++#ifdef MANGOSBOT_ZERO
++    // Check if feign death not on cooldown
++    if (!sServerFacade.IsSpellReady(bot, 5384))
++        return false;
++#endif
++    return HasCcTargetTrigger::IsActive();
++}
++
++bool ScareBeastTrigger::IsActive()
++{
++    // kalimdor: a fear on a beast only for a hunter dying with no Feign
++    // Death left, on the beast on it (owner, 2026-11-28) - anywhere, a run
++    // or not. Else it held a Deviate Stalker its group then never fought
++    // (Kamino 299).
++    uint32 const spell = AI_VALUE2(uint32, "spell id", getName());
++    return spell && sServerFacade.IsSpellReady(bot, spell) && DyingHuntersBeast(bot);
++}
++
+ bool HunterNoStingsActiveTrigger::IsActive()
+ {
+ 	Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "current target"));
+diff --git a/playerbot/strategy/hunter/HunterTriggers.h b/playerbot/strategy/hunter/HunterTriggers.h
+index 26e1caa..9c4a0a8 100644
+--- a/playerbot/strategy/hunter/HunterTriggers.h
++++ b/playerbot/strategy/hunter/HunterTriggers.h
+@@ -86,19 +86,9 @@ namespace ai
+     {
+     public:
+         FreezingTrapTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "freezing trap") {}
+-
+-#ifdef MANGOSBOT_ZERO
+-        bool IsActive() override
+-        {
+-            // Check if feign death not on cooldown
+-            if (sServerFacade.IsSpellReady(bot, 5384))
+-            {
+-                return HasCcTargetTrigger::IsActive();
+-            }
+-
+-            return false;
+-        }
+-#endif
++        // kalimdor: never in a run's fight - laid at the pull only
++        // (DungeonRun::OpeningTrap).
++        bool IsActive() override;
+     };
+ 
+     class FrostTrapTrigger : public MeleeLightAoeTrigger
+@@ -192,6 +182,8 @@ namespace ai
+     {
+     public:
+         ScareBeastTrigger(PlayerbotAI* ai) : HasCcTargetTrigger(ai, "scare beast") {}
++        // kalimdor: only for a hunter dying with no Feign Death left.
++        bool IsActive() override;
+     };
+ 
+     class HunterLowAmmoTrigger : public AmmoCountTrigger
+diff --git a/playerbot/strategy/values/DpsTargetValue.cpp b/playerbot/strategy/values/DpsTargetValue.cpp
+index 827ec80..7564fb3 100644
+--- a/playerbot/strategy/values/DpsTargetValue.cpp
++++ b/playerbot/strategy/values/DpsTargetValue.cpp
+@@ -14,7 +14,8 @@ ObjectGuid DpsTargetValue::Calculate()
+ 
+     // kalimdor (Kamino 299): on a run with no skull, the tank's target - not
+     // held, not marked for holding; the tank dead, the least health below.
+-    if (DungeonRun::Active(bot))
++    // On the way in too, as the marks are.
++    if (DungeonRun::RunOrWayIn(bot))
+         if (Player* tank = DungeonRun::TankOf(bot))
+             if (tank != bot && DungeonRun::Mine(tank))
+                 if (Unit* victim = tank->GetVictim())
+diff --git a/playerbot/strategy/values/DungeonRun.cpp b/playerbot/strategy/values/DungeonRun.cpp
+index b26a91d..2efc4a7 100644
+--- a/playerbot/strategy/values/DungeonRun.cpp
++++ b/playerbot/strategy/values/DungeonRun.cpp
+@@ -1,5 +1,6 @@
+ #include "playerbot/playerbot.h"
+ #include "DungeonRun.h"
++#include "playerbot/ServerFacade.h"
+ #include "ItemUsageValue.h"
+ #include "playerbot/PlayerbotFactory.h"
+ #include "GroupQuests.h"
+@@ -231,9 +232,13 @@ void DungeonRun::Sync(Player* bot)
+     AiObjectContext* context = ContextOf(bot);
+     if (!context)
+         return;
+-    // A run's leader marks, every update it has, alive or dead (Kamino 299).
++    // A run's leader marks, every update it has, alive or dead (Kamino 299)
++    // - on its way in too: a pull there marks, and with no update after it
++    // its crowd control was never let go (Lorey's group, a Deviate Stalker
++    // feared for good before the Wailing Caverns; the cluster, 2026-11-28).
+     if (Group* group = bot->GetGroup())
+-        if (group->IsLeader(bot->GetObjectGuid()) && bot->IsInWorld() && !bot->IsBeingTeleported() && bot->GetMap()->IsDungeon())
++        if (group->IsLeader(bot->GetObjectGuid()) && bot->IsInWorld() && !bot->IsBeingTeleported() &&
++            (bot->GetMap()->IsDungeon() || WalkingIn(bot)))
+             UpdateMarks(bot);
+     // What was posted for it, in its own update.
+     if (postedCount.load() > 0)
+@@ -1474,6 +1479,33 @@ bool DungeonRun::WalkingIn(Player* bot)
+     return !Route(inside.getMapId(), WayInWing).empty();
+ }
+ 
++bool DungeonRun::RunOrWayIn(Player* bot)
++{
++    return Active(bot) || WalkingIn(bot);
++}
++
++bool DungeonRun::OpeningTrap(Player* bot, Unit* target)
++{
++    if (!bot || !target || bot->getClass() != CLASS_HUNTER || bot->IsInCombat() || !bot->GetGroup() || !RunOrWayIn(bot))
++        return false;
++    PlayerbotAI* ai = bot->GetPlayerbotAI();
++    if (!ai)
++        return false;
++    uint32 const trap = ai->GetAiObjectContext()->GetValue<uint32>("spell id", "freezing trap")->Get();
++    if (!trap || !sServerFacade.IsSpellReady(bot, trap))
++        return false;
++    std::list<Unit*> near;
++    MaNGOS::AnyUnitInObjectRangeCheck check(target, PackRange);
++    MaNGOS::UnitListSearcher<MaNGOS::AnyUnitInObjectRangeCheck> searcher(near, check);
++    Cell::VisitAllObjects(target, searcher, PackRange);
++    int pack = 1;
++    for (Unit* unit : near)
++        if (unit != target && unit->GetTypeId() == TYPEID_UNIT && unit->IsAlive() && !unit->IsInCombat() && unit->IsEnemy(bot) &&
++            !static_cast<Creature*>(unit)->IsCritter())
++            ++pack;
++    return pack >= 2;
++}
++
+ void DungeonRun::TakeQuests(Player* leader, uint32_t npc, uint32_t dungeonMap)
+ {
+     Creature* giver = GetClosestCreatureWithEntry(leader, npc, 60.0f);
+@@ -3391,7 +3423,8 @@ namespace
+         { CLASS_PRIEST, 9484, MECHANIC_SHACKLE, { CREATURE_TYPE_UNDEAD } },
+         { CLASS_DRUID, 2637, MECHANIC_SLEEP, { CREATURE_TYPE_BEAST, CREATURE_TYPE_DRAGONKIN } },
+         { CLASS_WARLOCK, 710, MECHANIC_BANISH, { CREATURE_TYPE_DEMON, CREATURE_TYPE_ELEMENTAL } },
+-        { CLASS_HUNTER, 1499, MECHANIC_FREEZE, {} },
++        // No hunter: its one crowd control is the trap laid at the pull
++        // (OpeningTrap), never a mark in the fight.
+     };
+ 
+     CcSpell const* CcSpellOf(Player* member)
+@@ -3414,13 +3447,16 @@ namespace
+     struct CcIcon { uint8 index; char const* name; };
+     CcIcon const ccIcons[] = { { 4, "moon" }, { 0, "star" }, { 6, "cross" } };
+ 
+-    struct CcMark { uint8 icon; char const* name; ObjectGuid ccer; ObjectGuid target; time_t since; };
++    // held: it was held at some point - a mark released without ever being
++    // held is not given to that mob again this fight.
++    struct CcMark { uint8 icon; char const* name; ObjectGuid ccer; ObjectGuid target; time_t since; bool held = false; };
+     struct RunMarks
+     {
+         ObjectGuid skull;
+         std::vector<CcMark> cc;
+         std::set<uint32> aoeOff;   // members whose "aoe" strategy it took off
+         std::set<uint32> ccAdded;  // members it gave the "cc" strategy
++        std::set<ObjectGuid> unheld; // mobs whose mark came off never held: fought, not marked again
+         time_t quietSince = 0;
+         time_t last = 0;
+     };
+@@ -3525,7 +3561,7 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+     Group* group = leader->GetGroup();
+     if (!group)
+         return;
+-    if (!pulling && !Active(leader))
++    if (!pulling && !RunOrWayIn(leader))
+     {
+         bool any = false;
+         {
+@@ -3602,11 +3638,18 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+     Map* map = leader->GetMap();
+ 
+     // Crowd control kept while it holds (or its controller still has time
+-    // to); else its mark comes off, and the mob is fought.
++    // to); else its mark comes off, and the mob is fought. One never held
++    // is not marked again this fight: given back to the same controller
++    // the moment it came off, it stayed marked - skipped by every damage
++    // dealer - for as long as the fight went on (a Druid of the Fang marked
++    // for a hunter every 15 seconds for 3 minutes, never trapped, its group
++    // wiped, Wailing Caverns on the cluster, 2026-11-28).
+     for (auto cc = marks.cc.begin(); cc != marks.cc.end();)
+     {
+         Creature* target = map->GetAnyTypeCreature(cc->target);
+         Player* ccer = sObjectMgr.GetPlayer(cc->ccer);
++        if (target && HeldByCc(target))
++            cc->held = true;
+         bool const keep = target && target->IsAlive() && ccer && Here(ccer, leader) && ccer->IsAlive() &&
+             (HeldByCc(target) || now - cc->since < CcGrace);
+         if (keep)
+@@ -3616,6 +3659,13 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+         }
+         if (group->GetTargetIcon(cc->icon) == cc->target)
+             group->SetTargetIcon(cc->icon, ObjectGuid());
++        if (target && target->IsAlive() && !cc->held)
++        {
++            marks.unheld.insert(cc->target);
++            sLog.outString("Bot #%d %s:%d <%s>: takes the %s off %s (%u) - %s never held it, it is fought", leader->GetGUIDLow(),
++                leader->GetTeam() == ALLIANCE ? "A" : "H", leader->GetLevel(), leader->GetName(), cc->name, target->GetName(),
++                target->GetDbGuid(), ccer ? ccer->GetName() : "its crowd controller");
++        }
+         if (ccer)
+             ReleaseCcer(ccer, marks.ccAdded.count(ccer->GetGUIDLow()) > 0);
+         if (ccer)
+@@ -3645,6 +3695,10 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+             }
+     if (skull && (skull->GetObjectGuid() != marks.skull || group->GetTargetIcon(IconSkull) != skull->GetObjectGuid()))
+     {
++        if (skull->GetObjectGuid() != marks.skull)
++            sLog.outString("Bot #%d %s:%d <%s>: marks %s (%u) with the skull - %u on its group", leader->GetGUIDLow(),
++                leader->GetTeam() == ALLIANCE ? "A" : "H", leader->GetLevel(), leader->GetName(), skull->GetName(),
++                skull->GetDbGuid(), uint32(mobs.size()));
+         group->SetTargetIcon(IconSkull, skull->GetObjectGuid());
+         marks.skull = skull->GetObjectGuid();
+     }
+@@ -3670,7 +3724,7 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+         {
+             if (marks.cc.size() >= 3 || ccers.empty())
+                 break;
+-            if (mob == skull || IsBoss(mob) || ccTarget(mob) || HeldByCc(mob))
++            if (mob == skull || IsBoss(mob) || ccTarget(mob) || HeldByCc(mob) || marks.unheld.count(mob->GetObjectGuid()))
+                 continue;
+             auto who = std::find_if(ccers.begin(), ccers.end(), [mob](Player* p) { return CanHold(*CcSpellOf(p), mob); });
+             if (who == ccers.end())
+@@ -3718,6 +3772,8 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+     for (CcMark const& cc : marks.cc)
+         if (Creature* target = map->GetAnyTypeCreature(cc.target))
+             held = held || HeldByCc(target);
++    for (Creature* mob : mobs) // held unmarked: a hunter's opening trap
++        held = held || HeldByCc(mob);
+     for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+     {
+         Player* member = ref->getSource();
+diff --git a/playerbot/strategy/values/DungeonRun.h b/playerbot/strategy/values/DungeonRun.h
+index 38d4d0a..93b2add 100644
+--- a/playerbot/strategy/values/DungeonRun.h
++++ b/playerbot/strategy/values/DungeonRun.h
+@@ -595,6 +595,17 @@ namespace ai
+         // outside: led along the way in's steps like a run - ready checks,
+         // pulls, stops (owner, 2026-11-17).
+         static bool WalkingIn(Player* bot);
++        // On its run, or walking its way in: the run's marks and its tank's
++        // and damage dealers' targets apply (Kamino 299) - a pull on the way
++        // in marks too, and a mob held there was never let go nor broken.
++        static bool RunOrWayIn(Player* bot);
++        // A hunter's one crowd control on a run: the Freezing Trap it lays
++        // at its feet as it pulls a pack of two or more, for the pulled mob
++        // to run into - never in the fight after (no mark, no trap of its
++        // own choosing): a bot's trap mid-fight is never walked into, and
++        // its hunter spent the fight running to mobs and feigning death to
++        // lay it (Wailing Caverns on the cluster, 2026-11-28).
++        static bool OpeningTrap(Player* bot, Unit* target);
+         // A quests step: each member takes npc's quests for the dungeon it
+         // can (owner, 2026-11-17: the Wailing Caverns' quest cave).
+         static void TakeQuests(Player* leader, uint32_t npc, uint32_t dungeonMap);
+diff --git a/playerbot/strategy/values/TankTargetValue.cpp b/playerbot/strategy/values/TankTargetValue.cpp
+index 33153cf..4fc58b0 100644
+--- a/playerbot/strategy/values/TankTargetValue.cpp
++++ b/playerbot/strategy/values/TankTargetValue.cpp
+@@ -58,8 +58,9 @@ ObjectGuid TankTargetValue::Calculate()
+     // kalimdor (Kamino 299): on a run, every loose mob taken back first -
+     // one on someone else - and the skull after; nothing else left, a held
+     // one is broken, the least health first (only the tank or the leader
+-    // breaks crowd control).
+-    if (DungeonRun::Active(bot))
++    // breaks crowd control) - on the way in too, where a held one was
++    // otherwise never broken, its group in combat with it for good.
++    if (DungeonRun::RunOrWayIn(bot))
+     {
+         FindTargetForTankStrategy strategy(ai);
+         Unit* loose = FindTarget(&strategy);
