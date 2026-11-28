@@ -1,0 +1,256 @@
+diff --git a/playerbot/strategy/druid/DruidStrategy.cpp b/playerbot/strategy/druid/DruidStrategy.cpp
+index fabdba5..cb48748 100644
+--- a/playerbot/strategy/druid/DruidStrategy.cpp
++++ b/playerbot/strategy/druid/DruidStrategy.cpp
+@@ -328,6 +328,11 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "hibernate",
+         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("hibernate on cc", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+@@ -801,6 +806,11 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "hibernate",
+         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("hibernate on cc", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+@@ -1211,6 +1221,11 @@ void DruidCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "hibernate",
+         NextAction::array(0, new NextAction("hibernate on cc", ACTION_INTERRUPT), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("hibernate on cc", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void DruidCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+diff --git a/playerbot/strategy/mage/MageStrategy.cpp b/playerbot/strategy/mage/MageStrategy.cpp
+index a5a59d5..4488029 100644
+--- a/playerbot/strategy/mage/MageStrategy.cpp
++++ b/playerbot/strategy/mage/MageStrategy.cpp
+@@ -400,6 +400,11 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "polymorph",
+         NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 5), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+@@ -815,6 +820,11 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "polymorph",
+         NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 5), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+@@ -1242,6 +1252,11 @@ void MageCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+     triggers.push_back(new TriggerNode(
+         "polymorph",
+         NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 5), NULL)));
++
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("polymorph", ACTION_EMERGENCY + 6), NULL)));
+ }
+ 
+ void MageCcStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+diff --git a/playerbot/strategy/priest/PriestStrategy.cpp b/playerbot/strategy/priest/PriestStrategy.cpp
+index 379ae67..1c56011 100644
+--- a/playerbot/strategy/priest/PriestStrategy.cpp
++++ b/playerbot/strategy/priest/PriestStrategy.cpp
+@@ -312,6 +312,11 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "shackle undead",
+         NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("shackle undead", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "enemy five yards",
+         NextAction::array(0, new NextAction("psychic scream", ACTION_INTERRUPT), NULL)));
+@@ -881,6 +886,11 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "shackle undead",
+         NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("shackle undead", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "enemy five yards",
+         NextAction::array(0, new NextAction("psychic scream", ACTION_INTERRUPT), NULL)));
+@@ -1450,6 +1460,11 @@ void PriestCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "shackle undead",
+         NextAction::array(0, new NextAction("shackle undead", ACTION_INTERRUPT), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("shackle undead", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "enemy five yards",
+         NextAction::array(0, new NextAction("psychic scream", ACTION_INTERRUPT), NULL)));
+diff --git a/playerbot/strategy/triggers/GenericTriggers.cpp b/playerbot/strategy/triggers/GenericTriggers.cpp
+index b2c94c5..01de194 100644
+--- a/playerbot/strategy/triggers/GenericTriggers.cpp
++++ b/playerbot/strategy/triggers/GenericTriggers.cpp
+@@ -668,6 +668,15 @@ bool IsNotFacingTargetTrigger::IsActive()
+     return !AI_VALUE2(bool, "facing", "current target");
+ }
+ 
++bool CcMarkTrigger::IsActive()
++{
++    // Set by the run with the mark, cleared at its first hold (DungeonRun).
++    if (!AI_VALUE2(bool, "manual bool", "cc mark first"))
++        return false;
++    Unit* target = ai->GetUnit(AI_VALUE(ObjectGuid, "rti cc target"));
++    return target && target->IsAlive();
++}
++
+ bool HasCcTargetTrigger::IsActive()
+ {
+     uint32 spellid = AI_VALUE2(uint32, "spell id", getName());
+diff --git a/playerbot/strategy/triggers/GenericTriggers.h b/playerbot/strategy/triggers/GenericTriggers.h
+index 3569b59..e368b4c 100644
+--- a/playerbot/strategy/triggers/GenericTriggers.h
++++ b/playerbot/strategy/triggers/GenericTriggers.h
+@@ -729,6 +729,19 @@ namespace ai
+         virtual bool IsActive() override;
+     };
+ 
++    // kalimdor: a mark a dungeon run just gave this bot to hold - its
++    // holding spell is its first action, before any heal, until the mark
++    // first holds; after that its usual order. Stock had a druid's Hibernate
++    // and a priest's Shackle Undead below every heal, so a healer marked to
++    // hold healed instead (30% of a druid's marks never held, Wailing
++    // Caverns on the cluster, 2026-11-28).
++    class CcMarkTrigger : public Trigger
++    {
++    public:
++        CcMarkTrigger(PlayerbotAI* ai) : Trigger(ai, "cc mark") {}
++        virtual bool IsActive() override;
++    };
++
+     class HasCcTargetTrigger : public Trigger
+     {
+     public:
+diff --git a/playerbot/strategy/triggers/TriggerContext.h b/playerbot/strategy/triggers/TriggerContext.h
+index 678d8e7..9ad0768 100644
+--- a/playerbot/strategy/triggers/TriggerContext.h
++++ b/playerbot/strategy/triggers/TriggerContext.h
+@@ -87,6 +87,7 @@ namespace ai
+ 
+             creators["loot available"] = [](PlayerbotAI* ai) { return new LootAvailableTrigger(ai); };
+             creators["no attackers"] = [](PlayerbotAI* ai) { return new NoAttackersTrigger(ai); };
++            creators["cc mark"] = [](PlayerbotAI* ai) { return new CcMarkTrigger(ai); };
+             creators["no target"] = [](PlayerbotAI* ai) { return new NoTargetTrigger(ai); };
+             creators["target in sight"] = [](PlayerbotAI* ai) { return new TargetInSightTrigger(ai); };
+             creators["not dps target active"] = [](PlayerbotAI* ai) { return new NotDpsTargetActiveTrigger(ai); };
+diff --git a/playerbot/strategy/values/DungeonRun.cpp b/playerbot/strategy/values/DungeonRun.cpp
+index 2efc4a7..ae16b27 100644
+--- a/playerbot/strategy/values/DungeonRun.cpp
++++ b/playerbot/strategy/values/DungeonRun.cpp
+@@ -3473,6 +3473,7 @@ namespace
+             if (!ai)
+                 return;
+             ai->GetAiObjectContext()->GetValue<std::string>("rti cc")->Set("none");
++            ai->GetAiObjectContext()->GetValue<bool>("manual bool", "cc mark first")->Set(false);
+             if (added && ai->HasStrategy("cc", BotState::BOT_STATE_COMBAT))
+                 ai->ChangeStrategy("-cc", BotState::BOT_STATE_COMBAT);
+         });
+@@ -3648,6 +3649,18 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+     {
+         Creature* target = map->GetAnyTypeCreature(cc->target);
+         Player* ccer = sObjectMgr.GetPlayer(cc->ccer);
++        // Its first hold logged, with how long it took: what a controller
++        // owes is the hold; a break after is not its doing.
++        if (target && HeldByCc(target) && !cc->held && ccer)
++            DungeonRun::PostCall(ccer, [](Player* m)
++            {
++                if (PlayerbotAI* ai = m->GetPlayerbotAI())
++                    ai->GetAiObjectContext()->GetValue<bool>("manual bool", "cc mark first")->Set(false);
++            });
++        if (target && HeldByCc(target) && !cc->held)
++            sLog.outString("Bot #%d %s:%d <%s>: %s holds %s (%u) under the %s - %lds after the mark", leader->GetGUIDLow(),
++                leader->GetTeam() == ALLIANCE ? "A" : "H", leader->GetLevel(), leader->GetName(), ccer ? ccer->GetName() : "its crowd controller",
++                target->GetName(), target->GetDbGuid(), cc->name, long(now - cc->since));
+         if (target && HeldByCc(target))
+             cc->held = true;
+         bool const keep = target && target->IsAlive() && ccer && Here(ccer, leader) && ccer->IsAlive() &&
+@@ -3757,6 +3770,8 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+                 if (!ai)
+                     return;
+                 ai->GetAiObjectContext()->GetValue<std::string>("rti cc")->Set(name);
++                // Holding it is its first action (CcMarkTrigger), until it holds.
++                ai->GetAiObjectContext()->GetValue<bool>("manual bool", "cc mark first")->Set(true);
+                 if (adds)
+                     ai->ChangeStrategy("+cc", BotState::BOT_STATE_COMBAT);
+             });
+diff --git a/playerbot/strategy/warlock/WarlockStrategy.cpp b/playerbot/strategy/warlock/WarlockStrategy.cpp
+index daf270f..135cb0e 100644
+--- a/playerbot/strategy/warlock/WarlockStrategy.cpp
++++ b/playerbot/strategy/warlock/WarlockStrategy.cpp
+@@ -356,6 +356,11 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "banish",
+         NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 2), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "fear",
+         NextAction::array(0, new NextAction("fear on cc", ACTION_EMERGENCY + 1), NULL)));
+@@ -820,6 +825,11 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "banish",
+         NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 2), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "fear",
+         NextAction::array(0, new NextAction("fear on cc", ACTION_EMERGENCY + 1), NULL)));
+@@ -1286,6 +1296,11 @@ void WarlockCcStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+         "banish",
+         NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 2), NULL)));
+ 
++    // kalimdor: a mob marked for it to hold - before anything else.
++    triggers.push_back(new TriggerNode(
++        "cc mark",
++        NextAction::array(0, new NextAction("banish on cc", ACTION_EMERGENCY + 6), NULL)));
++
+     triggers.push_back(new TriggerNode(
+         "fear",
+         NextAction::array(0, new NextAction("fear on cc", ACTION_EMERGENCY + 1), NULL)));
