@@ -1,0 +1,86 @@
+diff --git a/playerbot/strategy/actions/DungeonRunAction.cpp b/playerbot/strategy/actions/DungeonRunAction.cpp
+index 69cb146..2bac047 100644
+--- a/playerbot/strategy/actions/DungeonRunAction.cpp
++++ b/playerbot/strategy/actions/DungeonRunAction.cpp
+@@ -8,9 +8,32 @@
+ #include "Movement/MoveSpline.h"
+ #include "AI/ScriptDevAI/include/sc_grid_searchers.h"
+ #include "AI/ScriptDevAI/ScriptDevAIMgr.h"
++#include "Grids/CellImpl.h"
+ 
+ using namespace ai;
+ 
++// An escort's starter dead: what it summoned and is still about despawned
++// before it is respawned for the next try - its script counts only what the
++// new try summons, and the last try's Mutanus stood by Naralex, waiting for
++// the group, beside the next one's (cluster, 2026-11-28). As a GM would.
++static constexpr float EscortSummonsRange = 500.0f; // the Disciple's start to Naralex: ~280 yd
++
++static int DespawnSummonsOf(Creature* starter)
++{
++    std::list<Unit*> units;
++    MaNGOS::AnyUnitInObjectRangeCheck check(starter, EscortSummonsRange);
++    MaNGOS::UnitListSearcher<MaNGOS::AnyUnitInObjectRangeCheck> searcher(units, check);
++    Cell::VisitAllObjects(starter, searcher, EscortSummonsRange);
++    int despawned = 0;
++    for (Unit* unit : units)
++        if (unit->GetTypeId() == TYPEID_UNIT && unit->IsAlive() && static_cast<Creature*>(unit)->GetSpawnerGuid() == starter->GetObjectGuid())
++        {
++            static_cast<Creature*>(unit)->ForcedDespawn();
++            ++despawned;
++        }
++    return despawned;
++}
++
+ // kalimdor (Kamino 288): the run's puller by its name - a member of the
+ // group on this map and instance, which the leader may move and make cast;
+ // not any player of that name anywhere (sObjectMgr.GetPlayer(name): every
+@@ -72,9 +95,10 @@ bool RunNextBossAction::Escort()
+             int const tries = AI_VALUE2(int, "manual int", "run escort tries");
+             SET_AI_VALUE2(int, "manual int", "run escort on", 0);
+             SET_AI_VALUE2(time_t, "manual time", "run escort failed", now);
+-            sLog.outString("Bot #%d %s:%d <%s>: its escort failed - %s died (try %d of %d)%s", bot->GetGUIDLow(),
++            int const despawned = DespawnSummonsOf(dead);
++            sLog.outString("Bot #%d %s:%d <%s>: its escort failed - %s died (try %d of %d)%s, %d of its summons despawned", bot->GetGUIDLow(),
+                 bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), dead->GetName(), tries, DungeonRun::EscortTries,
+-                tries < DungeonRun::EscortTries ? " - respawned for the next" : " - given up");
++                tries < DungeonRun::EscortTries ? " - respawned for the next" : " - given up", despawned);
+             if (tries < DungeonRun::EscortTries)
+                 dead->Respawn();
+             else
+@@ -125,11 +149,26 @@ bool RunNextBossAction::Escort()
+             ai->StopMoving();
+         return true; // waits for it
+     }
+-    // The group ready, all by it, before it starts.
++    // The group by it and rested to full before it starts, as after a boss:
++    // on the ready check (half mana) it went into the escort's waves and
++    // reached Mutanus drained, and wiped there (cluster, 2026-11-28).
++    // RestFullTime at most; then the ready check as usual.
++    if (!AI_VALUE2(time_t, "manual time", "run escort rest"))
++    {
++        sLog.outString("Bot #%d %s:%d <%s>: its group rests to full before %s's escort", bot->GetGUIDLow(),
++            bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), starter->GetName());
++        SET_AI_VALUE2(time_t, "manual time", "run escort rest", now);
++        SET_AI_VALUE2(time_t, "manual time", "rest full since", now);
++        return true;
++    }
+     std::string why;
+     Player* notReady = nullptr;
+     if (!DungeonRun::GroupReady(bot, &why, &notReady))
+         return true;
++    sLog.outString("Bot #%d %s:%d <%s>: its group rested before the escort (%lds)", bot->GetGUIDLow(),
++        bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), long(now - AI_VALUE2(time_t, "manual time", "run escort rest")));
++    SET_AI_VALUE2(time_t, "manual time", "run escort rest", 0);
++    SET_AI_VALUE2(time_t, "manual time", "rest full since", 0);
+     SET_AI_VALUE2(int, "manual int", "run escort tries", AI_VALUE2(int, "manual int", "run escort tries") + 1);
+     sLog.outString("Bot #%d %s:%d <%s>: starts %s's escort (try %d of %d)", bot->GetGUIDLow(), bot->GetTeam() == ALLIANCE ? "A" : "H",
+         bot->GetLevel(), bot->GetName(), starter->GetName(), AI_VALUE2(int, "manual int", "run escort tries"), DungeonRun::EscortTries);
+@@ -1461,6 +1500,7 @@ bool DungeonRunAction::Execute(Event& event)
+         SET_AI_VALUE2(int, "manual int", "run escort tries", 0);
+         SET_AI_VALUE2(int, "manual int", "run escort on", 0);
+         SET_AI_VALUE2(time_t, "manual time", "run escort started", 0);
++        SET_AI_VALUE2(time_t, "manual time", "run escort rest", 0);
+         SET_AI_VALUE2(std::string, "manual string", "run escort starter", "");
+         SET_AI_VALUE2(int, "manual int", "shortcut to", 0);
+         SET_AI_VALUE2(std::string, "manual string", "run seen", "");
