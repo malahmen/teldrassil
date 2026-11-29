@@ -451,11 +451,11 @@ bot in five a tank, one in five a healer, at this population.
   level); `"random"`, the default, rolls them. It too takes a fresh population
   to apply to bots that exist already.
 
-teldrassil carries seventy-five changes to playerbots (`templates/patches/playerbots/`)
-and thirteen to the core (`templates/patches/mangos-classic/`), applied in order
+teldrassil carries seventy-six changes to playerbots (`templates/patches/playerbots/`)
+and fourteen to the core (`templates/patches/mangos-classic/`), applied in order
 before every build to the pinned upstreams - together they make kalimdor's tree
 exactly (checked: the stack on kalimdor's untouched import gives kalimdor
-`ad1d122`, both trees; see the newest patches below). Sources that are
+`dd6e13b`, both trees; see the newest patches below). Sources that are
 kalimdor itself (`PROVENANCE.md` at their root - `SOURCE_REPO`, or
 `SOURCE_DIR` on a kalimdor clone) commit their changes: nothing is applied to them or taken off, so a kalimdor branch ahead
 of the stack builds as it is (Kamino 290).
@@ -741,6 +741,20 @@ on `SSH_HOST` the server's image applies its own (Kamino 298).
   less, as the server - unsold items vanish instead of being mailed to a
   random bot - and buys only as its own character (`AhBot.GUID`), if set.
   (Kamino 273, 2026-11-09.)
+- **core 0014:** the Disciple of Naralex no longer stands at his first
+  stop for good after a failed Wailing Caverns escort. His ritual sets a
+  combat script his script never clears; his AI outlives a death, so
+  respawned for another try he could not evade, and the next try's first
+  fight held him in combat with nothing to fight. His respawn now clears
+  it. (kalimdor #88, 2026-11-29.)
+- **playerbots 0076:** in an escort the group also fights what the escorted
+  NPC fights that does not fight it - its victim, then its threat list - not
+  only its attackers; a Disciple it has just respawned is not counted dead
+  again until he is back (from far down his path it said a failed try and
+  respawned him 21 times in 40 seconds); and two test-run options, "bosses
+  dead" (a run's bosses killed as it goes in) and "escort fail" (the
+  Disciple killed 10 seconds into his ritual on the first try). (kalimdor
+  #88, 2026-11-29.)
 - **playerbots 0075:** a crowd-control mark is its holder's first action:
   given a moon, star or cross to hold, a druid, priest, mage or warlock
   casts its holding spell on it before anything else, heals included,

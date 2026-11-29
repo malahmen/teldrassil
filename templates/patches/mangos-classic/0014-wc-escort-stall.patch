@@ -1,0 +1,18 @@
+diff --git a/src/game/AI/ScriptDevAI/scripts/kalimdor/wailing_caverns/wailing_cavernsScripts.cpp b/src/game/AI/ScriptDevAI/scripts/kalimdor/wailing_caverns/wailing_cavernsScripts.cpp
+index 4b09207..8b38565 100644
+--- a/src/game/AI/ScriptDevAI/scripts/kalimdor/wailing_caverns/wailing_cavernsScripts.cpp
++++ b/src/game/AI/ScriptDevAI/scripts/kalimdor/wailing_caverns/wailing_cavernsScripts.cpp
+@@ -148,6 +148,13 @@ struct npc_disciple_of_naralexAI : public npc_escortAI
+     {
+         npc_escortAI::JustRespawned();
+ 
++        // kalimdor: the ritual (point 70) sets a combat script, cleared
++        // nowhere - the AI outlives a death, and respawned for another try he
++        // could not evade (SelectHostileTarget evades only what can act): his
++        // first fight on it held him in combat, with nothing to fight, at his
++        // first stop for good (dev and cluster, 2026-11-28/29).
++        SetCombatScriptStatus(false);
++
+         // Reset event if can
+         if (m_instance && m_instance->GetData(TYPE_DISCIPLE) != DONE)
+             m_instance->SetData(TYPE_DISCIPLE, FAIL);
