@@ -1,0 +1,157 @@
+diff --git a/playerbot/RandomPlayerbotMgr.cpp b/playerbot/RandomPlayerbotMgr.cpp
+index 93af406..74d4676 100644
+--- a/playerbot/RandomPlayerbotMgr.cpp
++++ b/playerbot/RandomPlayerbotMgr.cpp
+@@ -3567,6 +3567,22 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsoleTestRun(std::string para
+         if (named.size() != 5)
+             return { "testrun: five names, by commas - " + std::to_string(named.size()) + " given" };
+     }
++    // Its bosses killed as it goes in, for a test of what comes after them
++    // (the Wailing Caverns escort): "rndbot testrun Wailing bosses dead step 99".
++    bool bossesDead = false;
++    if (size_t const at = param.find(" bosses dead"); at != std::string::npos)
++    {
++        bossesDead = true;
++        param.erase(at, 12);
++    }
++    // Its escort's first try failed, its starter killed at the ritual, for
++    // a test of the tries after a respawn: "rndbot testrun Wailing bosses dead escort fail".
++    bool escortFail = false;
++    if (size_t const at = param.find(" escort fail"); at != std::string::npos)
++    {
++        escortFail = true;
++        param.erase(at, 12);
++    }
+     // A step of its route to start from, last: "rndbot testrun Wailing step 8".
+     int startStep = 0;
+     if (size_t const at = param.rfind(" step "); at != std::string::npos)
+@@ -3750,6 +3766,8 @@ std::list<std::string> RandomPlayerbotMgr::HandleConsoleTestRun(std::string para
+             context->GetValue<int>("manual int", "lfg quest")->Set(int(quest->GetQuestId()));
+             context->GetValue<time_t>("manual time", "lfg since")->Set(time(nullptr));
+             context->GetValue<int>("manual int", "test start step")->Set(startStep);
++            context->GetValue<bool>("manual bool", "test bosses dead")->Set(bossesDead);
++            context->GetValue<bool>("manual bool", "test escort fail")->Set(escortFail);
+             context->GetValue<bool>("manual bool", "lfg grouped")->Set(true);
+             for (size_t i = 1; i < group.size(); ++i)
+                 group[i]->GetPlayerbotAI()->GetAiObjectContext()->GetValue<int>("manual int", "lfg joined")->Set(int(quest->GetQuestId()));
+diff --git a/playerbot/strategy/actions/DungeonRunAction.cpp b/playerbot/strategy/actions/DungeonRunAction.cpp
+index 2bac047..f6c7bfe 100644
+--- a/playerbot/strategy/actions/DungeonRunAction.cpp
++++ b/playerbot/strategy/actions/DungeonRunAction.cpp
+@@ -62,6 +62,9 @@ bool RunNextBossAction::Escort()
+     DungeonRun::EscortState const state = DungeonRun::EscortStateOf(bot);
+     time_t const now = time(nullptr);
+     Creature* starter = GetClosestCreatureWithEntry(bot, escort->starter, 300.0f);
++    // Back alive after its respawn: its next death a failed try again.
++    if (starter && !AI_VALUE2(std::string, "manual string", "run escort respawned").empty())
++        SET_AI_VALUE2(std::string, "manual string", "run escort respawned", "");
+     // Its starter dead mid-escort: the try failed. Its script resets the event
+     // only as it respawns - two hours for the Disciple of Naralex, a group
+     // waiting all along (dev, 2026-11-22) - so it is respawned now, as a GM
+@@ -92,6 +95,17 @@ bool RunNextBossAction::Escort()
+     if (state == DungeonRun::ESCORT_ON && !starter)
+         if (Creature* dead = lost ? lost : GetClosestCreatureWithEntry(bot, escort->starter, 300.0f, false, true))
+         {
++            // Respawned already, not yet back: a respawn takes only where
++            // the map is active, at its spawn by the run's start - from
++            // where it fell, far down its path, the group saw it dead every
++            // tick, a failed try said and respawned again each time, 21 in
++            // 40 seconds, until it was back near (dev, 2026-11-29).
++            std::string const deadGuid = std::to_string(dead->GetObjectGuid().GetRawValue());
++            if (AI_VALUE2(std::string, "manual string", "run escort respawned") == deadGuid)
++            {
++                EscortWalkBack();
++                return true;
++            }
+             int const tries = AI_VALUE2(int, "manual int", "run escort tries");
+             SET_AI_VALUE2(int, "manual int", "run escort on", 0);
+             SET_AI_VALUE2(time_t, "manual time", "run escort failed", now);
+@@ -100,7 +114,10 @@ bool RunNextBossAction::Escort()
+                 bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), dead->GetName(), tries, DungeonRun::EscortTries,
+                 tries < DungeonRun::EscortTries ? " - respawned for the next" : " - given up", despawned);
+             if (tries < DungeonRun::EscortTries)
++            {
+                 dead->Respawn();
++                SET_AI_VALUE2(std::string, "manual string", "run escort respawned", deadGuid);
++            }
+             else
+                 SET_AI_VALUE2(int, "manual int", "run escort tries", DungeonRun::EscortTries + 1);
+             EscortRestart();
+@@ -112,9 +129,51 @@ bool RunNextBossAction::Escort()
+         SET_AI_VALUE2(int, "manual int", "run escort on", 1);
+         if (!starter || !starter->IsAlive())
+             return false;
++        // A test run's failed first try (rndbot testrun ... escort fail): at
++        // the ritual, under way (its last stop, 70), as the ones that stalled.
++        // 10 seconds in, its ritual's combat script set.
++        if (AI_VALUE2(bool, "manual bool", "test escort fail") && starter->GetMotionMaster()->getLastReachedWaypoint() >= 70 &&
++            starter->hasUnitState(UNIT_STAT_WAYPOINT_PAUSED))
++        {
++            time_t const since = AI_VALUE2(time_t, "manual time", "test escort ritual");
++            if (!since)
++                SET_AI_VALUE2(time_t, "manual time", "test escort ritual", now);
++            else if (now - since >= 10)
++            {
++                SET_AI_VALUE2(bool, "manual bool", "test escort fail", false);
++                sLog.outString("Bot #%d %s:%d <%s>: a test run - %s killed for a failed try", bot->GetGUIDLow(),
++                    bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), starter->GetName());
++                Unit::Kill(bot, starter, DIRECT_DAMAGE, nullptr, false, false);
++                return true;
++            }
++        }
+         for (Unit* attacker : starter->getAttackers())
+             if (attacker && attacker->IsAlive() && bot->IsWithinLOSInMap(attacker))
+                 return Attack(nullptr, attacker);
++        // And what it fights that does not fight it - its victim, then its
++        // threat list. In a dungeon a creature leaves combat only with its
++        // threat list empty, and while it chases its waypoints wait: the
++        // Disciple of Naralex stood at his first stop in a chase for 50
++        // minutes, with no attacker for the group to kill (dev, 2026-11-29).
++        std::vector<Unit*> fought;
++        if (Unit* victim = starter->GetVictim())
++            fought.push_back(victim);
++        for (HostileReference* ref : starter->getThreatManager().getThreatList())
++            if (Unit* unit = ref->getTarget())
++                fought.push_back(unit);
++        for (Unit* unit : fought)
++            if (unit != bot && unit->IsAlive() && bot->CanAttackNow(unit) && bot->IsWithinLOSInMap(unit))
++            {
++                std::string const guid = std::to_string(unit->GetObjectGuid().GetRawValue());
++                if (AI_VALUE2(std::string, "manual string", "run escort fought") != guid)
++                {
++                    SET_AI_VALUE2(std::string, "manual string", "run escort fought", guid);
++                    sLog.outString("Bot #%d %s:%d <%s>: attacks %s (%u) - %s fights it, it fights %s", bot->GetGUIDLow(),
++                        bot->GetTeam() == ALLIANCE ? "A" : "H", bot->GetLevel(), bot->GetName(), unit->GetName(), unit->GetGUIDLow(),
++                        starter->GetName(), unit->GetVictim() ? unit->GetVictim()->GetName() : "nothing");
++                }
++                return Attack(nullptr, unit);
++            }
+         // A path to it - MoveNear wants sight of its spot, and from far off,
+         // round a corner, it moved nothing (dev, 2026-11-22).
+         if (bot->GetDistance(starter) > 8.0f)
+@@ -1534,6 +1593,25 @@ bool DungeonRunAction::Execute(Event& event)
+         // kalimdor: a new run recorded, by its leader (kalimdor_run).
+         if (group->IsLeader(bot->GetObjectGuid()))
+             DungeonRun::RecordRunStart(bot, place, bosses);
++        // A test group set to find its bosses dead ("rndbot testrun <dungeon>
++        // bosses dead"): each killed by its leader as it goes in - counted as
++        // killed by the instance's script (the Wailing Caverns' four leaders
++        // open the escort), and in kalimdor_boss_kill.
++        if (AI_VALUE2(bool, "manual bool", "test bosses dead"))
++        {
++            SET_AI_VALUE2(bool, "manual bool", "test bosses dead", false);
++            int killed = 0;
++            for (DungeonRun::Boss const& boss : DungeonRun::AliveBosses(bot))
++            {
++                Creature* creature = boss.guid ? bot->GetMap()->GetCreature(boss.guid) : GetClosestCreatureWithEntry(bot, boss.entry, 2000.0f);
++                if (!creature || !creature->IsAlive())
++                    continue;
++                Unit::Kill(bot, creature, DIRECT_DAMAGE, nullptr, false, false);
++                ++killed;
++            }
++            sLog.outString("Bot #%d %s:%d <%s>: a test run - %d of its bosses killed as it goes in", bot->GetGUIDLow(), team, bot->GetLevel(),
++                bot->GetName(), killed);
++        }
+         // A test group set to start further on ("rndbot testrun <dungeon>
+         // step N"): its route from step N, the group put at the waypoint
+         // before it - a later boss tested without the whole way to it.
