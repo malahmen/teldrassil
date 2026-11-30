@@ -1,0 +1,191 @@
+diff --git a/playerbot/strategy/actions/DungeonRunAction.cpp b/playerbot/strategy/actions/DungeonRunAction.cpp
+index f6c7bfe..2bb11c4 100644
+--- a/playerbot/strategy/actions/DungeonRunAction.cpp
++++ b/playerbot/strategy/actions/DungeonRunAction.cpp
+@@ -373,6 +373,8 @@ bool RunNextBossAction::Execute(Event& event)
+     if (!DungeonRun::GroupReady(bot, &why, &notReady))
+     {
+         time_t const since = AI_VALUE2(time_t, "manual time", "run wait since");
++        // Whom it waits on, for what - its step's time (DungeonRun::TimeSteps).
++        SET_AI_VALUE2(std::string, "manual string", "run wait for", DungeonRun::WaitKind(notReady, why));
+         // Itself off its way after a fight (a chase, a corner): back to its
+         // last point to wait - its members wait on the route's points, it
+         // waited 85 yards back from them eight minutes (dev, 2026-11-20).
+diff --git a/playerbot/strategy/values/DungeonRun.cpp b/playerbot/strategy/values/DungeonRun.cpp
+index ccc39bb..c95dc3d 100644
+--- a/playerbot/strategy/values/DungeonRun.cpp
++++ b/playerbot/strategy/values/DungeonRun.cpp
+@@ -22,7 +22,9 @@
+ #include "Pools/PoolManager.h"
+ #include "GameEvents/GameEventMgr.h"
+ 
++#include <algorithm>
+ #include <atomic>
++#include <cstring>
+ #include <map>
+ #include <mutex>
+ #include <set>
+@@ -242,6 +244,7 @@ void DungeonRun::Sync(Player* bot)
+         {
+             UpdateMarks(bot);
+             LogLongFight(bot);
++            TimeSteps(bot);
+         }
+     // What was posted for it, in its own update.
+     if (postedCount.load() > 0)
+@@ -3885,3 +3888,132 @@ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+         }
+     }
+ }
++
++namespace
++{
++    // kalimdor: a run's time per step, by group: where it is on its route,
++    // since when, and the seconds of each kind spent on the leg so far.
++    struct StepClock
++    {
++        uint32 leader = 0;
++        std::string key;
++        int step = -1;
++        time_t since = 0;
++        time_t last = 0;
++        std::map<std::string, time_t> spent;
++    };
++    std::map<uint32, StepClock> stepClocks; // by group
++    std::mutex stepClocksLock;
++
++    bool EndsWith(std::string const& text, char const* end)
++    {
++        size_t const n = strlen(end);
++        return text.size() >= n && text.compare(text.size() - n, n, end) == 0;
++    }
++}
++
++std::string DungeonRun::WaitKind(Player* who, std::string const& why)
++{
++    if (!who)
++        return why;
++    std::string const name = who->GetName();
++    std::string lacks = why.compare(0, name.size() + 1, name + " ") == 0 ? why.substr(name.size() + 1) : why;
++    if (EndsWith(lacks, "% mana"))
++        lacks = "mana";
++    else if (EndsWith(lacks, "% health"))
++        lacks = "health";
++    else if (EndsWith(lacks, "y away"))
++        lacks = "away";
++    return name + " " + lacks;
++}
++
++void DungeonRun::TimeSteps(Player* leader)
++{
++    Group* group = leader->GetGroup();
++    AiObjectContext* context = ContextOf(leader);
++    if (!group || !context)
++        return;
++    int step = 0;
++    std::string key;
++    std::vector<RouteStep> const* route = LeaderRoute(leader, step, key);
++    time_t const now = time(nullptr);
++    std::lock_guard<std::mutex> guard(stepClocksLock);
++    if (!route)
++    {
++        stepClocks.erase(group->GetId());
++        return;
++    }
++    StepClock& clock = stepClocks[group->GetId()];
++    // A new leader or another route (the way in, then inside): timed from
++    // here, nothing said of the leg before.
++    if (clock.leader != leader->GetGUIDLow() || clock.key != key)
++    {
++        clock = StepClock();
++        clock.leader = leader->GetGUIDLow();
++        clock.key = key;
++        clock.step = step;
++        clock.since = clock.last = now;
++        return;
++    }
++    // This update's seconds, of one kind: a gap longer than StepTickCap
++    // (the server held up) counts StepTickCap.
++    time_t const tick = std::min<time_t>(now - clock.last, StepTickCap);
++    clock.last = now;
++    if (tick > 0)
++    {
++        bool fighting = false;
++        for (GroupReference* ref = group->GetFirstMember(); ref && !fighting; ref = ref->next())
++            if (Player* member = ref->getSource())
++                fighting = Here(member, leader) && member->IsAlive() && member->IsInCombat();
++        std::string kind;
++        if (fighting)
++            kind = "fighting";
++        else if (!leader->IsAlive())
++            kind = "its leader dead";
++        else if (leader->IsSitState())
++            kind = "its leader eating or drinking";
++        else if (context->GetValue<time_t>("manual time", "run wait since")->Get())
++        {
++            std::string const waitFor = context->GetValue<std::string>("manual string", "run wait for")->Get();
++            kind = "waiting on " + (waitFor.empty() ? std::string("its group") : waitFor);
++        }
++        else if (context->GetValue<time_t>("manual time", "run wait npc since")->Get())
++            kind = "waiting for its boss to come by";
++        else
++            kind = "walking or pulling";
++        clock.spent[kind] += tick;
++    }
++    if (step == clock.step)
++        return;
++    // A step reached (or several passed at once, or back to an earlier one
++    // after a wipe): the leg from the last one, by what it went on.
++    auto stepName = [&](int next)
++    {
++        if (next <= 0)
++            return std::string("its start");
++        std::string name = "step " + StepName(*route, next - 1);
++        if (next - 1 < int(route->size()))
++            if (uint32 const entry = (*route)[next - 1].entry)
++                if (CreatureInfo const* info = ObjectMgr::GetCreatureTemplate(entry))
++                    name += std::string(" (") + info->Name + ")";
++        return name;
++    };
++    // Seconds no update saw: its leader off the map (a ghost walking back
++    // from outside), or the server held up.
++    time_t seen = 0;
++    for (auto const& kind : clock.spent)
++        seen += kind.second;
++    if (now - clock.since - seen > StepTickCap)
++        clock.spent["off its run's map"] = now - clock.since - seen;
++    std::vector<std::pair<std::string, time_t>> spent(clock.spent.begin(), clock.spent.end());
++    std::sort(spent.begin(), spent.end(), [](auto const& a, auto const& b) { return a.second > b.second; });
++    std::string what;
++    for (auto const& kind : spent)
++        what += (what.empty() ? "" : ", ") + kind.first + " " + std::to_string(long(kind.second)) + "s";
++    sLog.outString("Bot #%d %s:%d <%s>: %s %s from %s in %lds%s%s", leader->GetGUIDLow(), leader->GetTeam() == ALLIANCE ? "A" : "H",
++        leader->GetLevel(), leader->GetName(), step < clock.step ? "back to" : "reaches", stepName(step).c_str(), stepName(clock.step).c_str(),
++        long(now - clock.since), what.empty() ? "" : " - ", what.c_str());
++    clock.step = step;
++    clock.since = now;
++    clock.spent.clear();
++}
+diff --git a/playerbot/strategy/values/DungeonRun.h b/playerbot/strategy/values/DungeonRun.h
+index b43ffd4..bf38e46 100644
+--- a/playerbot/strategy/values/DungeonRun.h
++++ b/playerbot/strategy/values/DungeonRun.h
+@@ -465,6 +465,18 @@ namespace ai
+         // could not end, its members dying one by one - Wedsiottum's, the
+         // Wailing Caverns on the cluster, 2026-11-28, not a line on why.
+         static void LogLongFight(Player* leader);
++        // A run's time per step (owner, 2026-11-30: a Wailing Caverns run
++        // took 1h30 to Lady Anacondra, 670 yards in, and its log could not
++        // say where the time went): as its leader reaches each step of its
++        // route, or of the way in, the seconds since the one before and what
++        // they went on - fighting, waiting on whom for what (its health, its
++        // mana, dead, away), its leader dead or eating, walking or pulling.
++        // From Sync, every update the leader has.
++        static void TimeSteps(Player* leader);
++        static constexpr time_t StepTickCap = 30;
++        // Whom its leader waits on and for what, from GroupReady's why:
++        // "Wedsio mana", "Grum dead" - kept as "run wait for".
++        static std::string WaitKind(Player* who, std::string const& why);
+         static constexpr time_t LongFight = 120;
+         static constexpr time_t LongFightEvery = 60;
+         static constexpr uint8 IconSkull = 7;

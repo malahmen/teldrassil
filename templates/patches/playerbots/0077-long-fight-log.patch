@@ -1,0 +1,114 @@
+diff --git a/playerbot/strategy/values/DungeonRun.cpp b/playerbot/strategy/values/DungeonRun.cpp
+index ae16b27..ccc39bb 100644
+--- a/playerbot/strategy/values/DungeonRun.cpp
++++ b/playerbot/strategy/values/DungeonRun.cpp
+@@ -239,7 +239,10 @@ void DungeonRun::Sync(Player* bot)
+     if (Group* group = bot->GetGroup())
+         if (group->IsLeader(bot->GetObjectGuid()) && bot->IsInWorld() && !bot->IsBeingTeleported() &&
+             (bot->GetMap()->IsDungeon() || WalkingIn(bot)))
++        {
+             UpdateMarks(bot);
++            LogLongFight(bot);
++        }
+     // What was posted for it, in its own update.
+     if (postedCount.load() > 0)
+     {
+@@ -3557,6 +3560,80 @@ void DungeonRun::ClearMarks(Player* leader)
+             SetAoe(member, true);
+ }
+ 
++namespace
++{
++    struct LongFightLog { time_t since = 0; time_t said = 0; };
++    std::map<uint32, LongFightLog> longFights; // by group
++    std::mutex longFightsLock;
++
++    std::string FightUnit(Player* member, Unit* unit)
++    {
++        Unit* const victim = unit->GetVictim();
++        char buf[320];
++        snprintf(buf, sizeof(buf), "%s (%u, db %u) %.0fy at %.1f %.1f %.1f, %.0f%%%s%s%s%s%s, it fights %s",
++            unit->GetName(), unit->GetEntry(), unit->GetDbGuid(), member->GetDistance(unit), unit->GetPositionX(), unit->GetPositionY(),
++            unit->GetPositionZ(), unit->GetHealthPercent(), unit->IsAlive() ? "" : ", dead",
++            unit->IsInCombat() ? "" : ", out of combat", unit->GetCombatManager().IsInEvadeMode() ? ", evading" : "",
++            unit->IsVisibleForOrDetect(member, member, true) ? "" : ", unseen",
++            !member->CanAttackNow(unit) ? ", not attackable" : !member->IsWithinLOSInMap(unit) ? ", out of sight" : "",
++            victim ? victim->GetName() : "nothing");
++        return buf;
++    }
++}
++
++void DungeonRun::LogLongFight(Player* leader)
++{
++    Group* group = leader->GetGroup();
++    if (!group)
++        return;
++    bool fighting = false;
++    for (GroupReference* ref = group->GetFirstMember(); ref && !fighting; ref = ref->next())
++        if (Player* member = ref->getSource())
++            fighting = Here(member, leader) && member->IsAlive() && member->IsInCombat();
++    time_t const now = time(nullptr);
++    {
++        std::lock_guard<std::mutex> guard(longFightsLock);
++        if (!fighting)
++        {
++            longFights.erase(group->GetId());
++            return;
++        }
++        LongFightLog& fight = longFights[group->GetId()];
++        if (!fight.since)
++            fight.since = now;
++        if (now - fight.since < LongFight || now - fight.said < LongFightEvery)
++            return;
++        fight.said = now;
++        sLog.outString("Bot #%d %s:%d <%s>: its group in a fight %lds", leader->GetGUIDLow(), leader->GetTeam() == ALLIANCE ? "A" : "H",
++            leader->GetLevel(), leader->GetName(), long(now - fight.since));
++    }
++    // Each member in it: its target, what attacks it, what holds it on
++    // its threat list - and of each, where, whether it can be fought.
++    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
++    {
++        Player* member = ref->getSource();
++        if (!member || !Here(member, leader) || !member->IsInCombat())
++            continue;
++        std::vector<Unit*> units;
++        auto add = [&units](Unit* unit)
++        {
++            if (unit && std::find(units.begin(), units.end(), unit) == units.end())
++                units.push_back(unit);
++        };
++        add(member->GetVictim());
++        for (Unit* attacker : member->getAttackers())
++            add(attacker);
++        for (HostileReference* hate = member->getHostileRefManager().getFirst(); hate; hate = hate->next())
++            add(hate->getSource() ? hate->getSource()->getOwner() : nullptr);
++        std::string what;
++        for (Unit* unit : units)
++            what += (what.empty() ? "" : "; ") + FightUnit(member, unit);
++        sLog.outString("Bot #%d %s:%d <%s>: in its group's long fight, %.0f%% health, %.0fy from %s - %s", member->GetGUIDLow(),
++            member->GetTeam() == ALLIANCE ? "A" : "H", member->GetLevel(), member->GetName(), member->GetHealthPercent(),
++            member->GetDistance(leader), leader->GetName(), what.empty() ? "nothing fights it, it fights nothing" : what.c_str());
++    }
++}
++
+ void DungeonRun::UpdateMarks(Player* leader, Creature* pulling)
+ {
+     Group* group = leader->GetGroup();
+diff --git a/playerbot/strategy/values/DungeonRun.h b/playerbot/strategy/values/DungeonRun.h
+index 93b2add..b43ffd4 100644
+--- a/playerbot/strategy/values/DungeonRun.h
++++ b/playerbot/strategy/values/DungeonRun.h
+@@ -460,6 +460,13 @@ namespace ai
+         static MarkRole RoleOfMob(Creature* creature);
+         static void UpdateMarks(Player* leader, Creature* pulling = nullptr);
+         static void ClearMarks(Player* leader);
++        // A run's fight past LongFight: what each member fights, and what
++        // fights it, every LongFightEvery - a group held in a fight it
++        // could not end, its members dying one by one - Wedsiottum's, the
++        // Wailing Caverns on the cluster, 2026-11-28, not a line on why.
++        static void LogLongFight(Player* leader);
++        static constexpr time_t LongFight = 120;
++        static constexpr time_t LongFightEvery = 60;
+         static constexpr uint8 IconSkull = 7;
+         static constexpr float PackRange = 12.0f;
+         static constexpr time_t CcGrace = 15;   // a crowd controller's time to hold its mark

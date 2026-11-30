@@ -1,0 +1,47 @@
+diff --git a/playerbot/strategy/values/AttackersValue.cpp b/playerbot/strategy/values/AttackersValue.cpp
+index a3623c7..5659766 100644
+--- a/playerbot/strategy/values/AttackersValue.cpp
++++ b/playerbot/strategy/values/AttackersValue.cpp
+@@ -5,10 +5,17 @@
+ #include "EnemyPlayerValue.h"
+ #include "EngageOdds.h"
+ #include "DungeonRun.h" // kalimdor: the escorted one's attackers
++#include "Grids/GridNotifiers.h"
++#include "Grids/GridNotifiersImpl.h"
++#include "Grids/CellImpl.h"
+ 
+ using namespace ai;
+ using namespace MaNGOS;
+ 
++// kalimdor (Kamino 312): how far from the escorted one its summons are looked
++// for - the Disciple's ravagers are summoned 40 yards from his first stop.
++static constexpr float EscortSummonRange = 60.0f;
++
+ std::list<ObjectGuid> AttackersValue::Calculate()
+ {
+     std::list<ObjectGuid> result;
+@@ -162,9 +169,24 @@ std::list<ObjectGuid> AttackersValue::Calculate()
+         // kalimdor: whatever attacks the one its group escorts, as if it
+         // attacked a member (DungeonRun::EscortNpc; owner, 2026-11-22).
+         if (Creature* escorted = group ? DungeonRun::EscortNpc(bot) : nullptr)
++        {
+             for (Unit* attacker : escorted->getAttackers())
+                 if (attacker && attacker->IsAlive() && attacker->IsInWorld() && sServerFacade.IsHostileTo(attacker, bot))
+                     targets.insert(attacker);
++            // And what it summoned, fighting or not (Kamino 312): the
++            // Disciple of Naralex waits at his first stop until both his
++            // Deviate Ravagers are dead; one that evaded went back to where
++            // it was summoned and stood there, attacking no one, so no one
++            // attacked it, and he stood at point 12 for good.
++            std::list<Unit*> near;
++            MaNGOS::AnyUnitInObjectRangeCheck check(escorted, EscortSummonRange);
++            MaNGOS::UnitListSearcher<MaNGOS::AnyUnitInObjectRangeCheck> searcher(near, check);
++            Cell::VisitAllObjects(escorted, searcher, EscortSummonRange);
++            for (Unit* unit : near)
++                if (unit->GetTypeId() == TYPEID_UNIT && unit->IsAlive() && unit->IsInWorld() &&
++                    unit->GetSpawnerGuid() == escorted->GetObjectGuid() && sServerFacade.IsHostileTo(unit, bot))
++                    targets.insert(unit);
++        }
+     }
+ 
+     // Convert the targets to guids
