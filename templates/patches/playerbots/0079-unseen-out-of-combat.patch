@@ -1,0 +1,23 @@
+diff --git a/playerbot/strategy/generic/DungeonStrategy.cpp b/playerbot/strategy/generic/DungeonStrategy.cpp
+index b7226fe..b4b22ff 100644
+--- a/playerbot/strategy/generic/DungeonStrategy.cpp
++++ b/playerbot/strategy/generic/DungeonStrategy.cpp
+@@ -81,6 +81,18 @@ void DungeonStrategy::InitCombatTriggers(std::list<TriggerNode*>& triggers)
+ 
+ void DungeonStrategy::InitNonCombatTriggers(std::list<TriggerNode*>& triggers)
+ {
++    // kalimdor (Kamino 313): what fights a member none of its group can see
++    // or target is dealt with out of the combat state too. A bot finds its
++    // attackers by their guid; a Deviate Shambler respawned under the guid
++    // of its own corpse was found as the corpse and dropped, so the bot's AI
++    // never went into combat while the server had it fighting - and this
++    // check, its only cure, ran in combat only: the Shambler killed the
++    // party one by one, untouched (Wailing Caverns, after Pythas). Its own
++    // test is the server's combat flag; it never fires an action.
++    triggers.push_back(new TriggerNode(
++        "run fought",
++        NextAction::array(0, new NextAction("run hold", 1.0f), NULL)));
++
+     // kalimdor: a released member's body raised by whoever can (values/
+     // DungeonRun.h BodyToRaise) - above walking on, below the fight's own.
+     triggers.push_back(new TriggerNode(
