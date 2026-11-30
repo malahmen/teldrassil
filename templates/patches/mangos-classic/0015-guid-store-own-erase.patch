@@ -1,0 +1,79 @@
+diff --git a/src/framework/GameSystem/TypeContainer.h b/src/framework/GameSystem/TypeContainer.h
+index c17023b..b498462 100644
+--- a/src/framework/GameSystem/TypeContainer.h
++++ b/src/framework/GameSystem/TypeContainer.h
+@@ -153,8 +153,21 @@ class TypeUnorderedMapContainer
+ 
+         // Erase helpers
+         template<class SPECIFIC_TYPE>
+-        static bool erase(ContainerUnorderedMap<SPECIFIC_TYPE, KEY_TYPE>& elements, KEY_TYPE handle, SPECIFIC_TYPE* /*obj*/)
++        static bool erase(ContainerUnorderedMap<SPECIFIC_TYPE, KEY_TYPE>& elements, KEY_TYPE handle, SPECIFIC_TYPE* obj)
+         {
++            // kalimdor (Kamino 315): given the object, only its own entry -
++            // a second object under a guid already taken is never inserted
++            // (insert keeps the first), and removing that second one erased
++            // the first's entry: the first, still in the world, could no
++            // longer be found by its guid (a creature no one can target).
++            if (obj)
++            {
++                auto i = elements._element.find(handle);
++                if (i == elements._element.end() || i->second != obj)
++                    return false;
++                elements._element.erase(i);
++                return true;
++            }
+             elements._element.erase(handle);
+ 
+             return true;
+diff --git a/src/game/Entities/Creature.cpp b/src/game/Entities/Creature.cpp
+index 8f08f09..b037dc5 100644
+--- a/src/game/Entities/Creature.cpp
++++ b/src/game/Entities/Creature.cpp
+@@ -215,7 +215,7 @@ void Creature::RemoveFromWorld()
+     if (IsInWorld())
+     {
+         if (IsUnit())
+-            GetMap()->GetObjectsStore().erase<Creature>(GetObjectGuid(), (Creature*)nullptr);
++            GetMap()->GetObjectsStore().erase<Creature>(GetObjectGuid(), this); // kalimdor: its own entry only (Kamino 315)
+         if (GetDbGuid())
+             GetMap()->RemoveDbGuidObject(this);
+ 
+diff --git a/src/game/Entities/DynamicObject.cpp b/src/game/Entities/DynamicObject.cpp
+index 7fd42ab..ca87dd0 100644
+--- a/src/game/Entities/DynamicObject.cpp
++++ b/src/game/Entities/DynamicObject.cpp
+@@ -50,7 +50,7 @@ void DynamicObject::RemoveFromWorld()
+     if (IsInWorld())
+     {
+         GetViewPoint().Event_RemovedFromWorld();
+-        GetMap()->GetObjectsStore().erase<DynamicObject>(GetObjectGuid(), (DynamicObject*)nullptr);
++        GetMap()->GetObjectsStore().erase<DynamicObject>(GetObjectGuid(), this); // kalimdor: its own entry only (Kamino 315)
+     }
+ 
+     Object::RemoveFromWorld();
+diff --git a/src/game/Entities/GameObject.cpp b/src/game/Entities/GameObject.cpp
+index 043cad6..dea9407 100644
+--- a/src/game/Entities/GameObject.cpp
++++ b/src/game/Entities/GameObject.cpp
+@@ -165,7 +165,7 @@ void GameObject::RemoveFromWorld()
+         if (m_model && GetMap()->ContainsGameObjectModel(*m_model))
+             GetMap()->RemoveGameObjectModel(*m_model);
+ 
+-        GetMap()->GetObjectsStore().erase<GameObject>(GetObjectGuid(), (GameObject*)nullptr);
++        GetMap()->GetObjectsStore().erase<GameObject>(GetObjectGuid(), this); // kalimdor: its own entry only (Kamino 315)
+         if (GetDbGuid())
+             GetMap()->RemoveDbGuidObject(this);
+ 
+diff --git a/src/game/Entities/Pet.cpp b/src/game/Entities/Pet.cpp
+index 4bfbd29..750c64e 100644
+--- a/src/game/Entities/Pet.cpp
++++ b/src/game/Entities/Pet.cpp
+@@ -80,7 +80,7 @@ void Pet::RemoveFromWorld()
+ {
+     ///- Remove the pet from the accessor
+     if (IsInWorld())
+-        GetMap()->GetObjectsStore().erase<Pet>(GetObjectGuid(), (Pet*)nullptr);
++        GetMap()->GetObjectsStore().erase<Pet>(GetObjectGuid(), this); // kalimdor: its own entry only (Kamino 315)
+ 
+     ///- Don't call the function for Creature, normal mobs + totems go in a different storage
+     Unit::RemoveFromWorld();
