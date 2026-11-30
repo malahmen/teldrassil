@@ -451,11 +451,11 @@ bot in five a tank, one in five a healer, at this population.
   level); `"random"`, the default, rolls them. It too takes a fresh population
   to apply to bots that exist already.
 
-teldrassil carries seventy-six changes to playerbots (`templates/patches/playerbots/`)
+teldrassil carries seventy-seven changes to playerbots (`templates/patches/playerbots/`)
 and fourteen to the core (`templates/patches/mangos-classic/`), applied in order
 before every build to the pinned upstreams - together they make kalimdor's tree
 exactly (checked: the stack on kalimdor's untouched import gives kalimdor
-`dd6e13b`, both trees; see the newest patches below). Sources that are
+`53d95b1`, both trees; see the newest patches below). Sources that are
 kalimdor itself (`PROVENANCE.md` at their root - `SOURCE_REPO`, or
 `SOURCE_DIR` on a kalimdor clone) commit their changes: nothing is applied to them or taken off, so a kalimdor branch ahead
 of the stack builds as it is (Kamino 290).
@@ -741,6 +741,8 @@ on `SSH_HOST` the server's image applies its own (Kamino 298).
   less, as the server - unsold items vanish instead of being mailed to a
   random bot - and buys only as its own character (`AhBot.GUID`), if set.
   (Kamino 273, 2026-11-09.)
+- **playerbots 0077:** a long dungeon-run fight logged - what each member
+  fights, and what fights it. (kalimdor #89, 2026-11-29.)
 - **core 0014:** the Disciple of Naralex no longer stands at his first
   stop for good after a failed Wailing Caverns escort. His ritual sets a
   combat script his script never clears; his AI outlives a death, so
