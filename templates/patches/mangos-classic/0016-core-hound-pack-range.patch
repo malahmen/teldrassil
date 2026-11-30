@@ -1,0 +1,20 @@
+diff --git a/src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/molten_coreScripts.cpp b/src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/molten_coreScripts.cpp
+index 28e0572..35efdff 100644
+--- a/src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/molten_coreScripts.cpp
++++ b/src/game/AI/ScriptDevAI/scripts/eastern_kingdoms/molten_core/molten_coreScripts.cpp
+@@ -121,10 +121,14 @@ struct npc_core_houndAI : public ScriptedAI
+     }
+ 
+     // A hound of the pack still up and fighting.
++    // In the fight, not merely near (Kamino 314): Magmadar's five packs stand
++    // 24-28 yards apart, inside CoreHoundPackRange of each other, and an idle
++    // hound of the next pack counted - a pack brought down reignited every
++    // 10 seconds, for good.
+     bool PackFights()
+     {
+         for (Creature* hound : Pack())
+-            if (hound != m_creature && hound->IsAlive())
++            if (hound != m_creature && hound->IsAlive() && hound->IsInCombat())
+                 if (npc_core_houndAI* ai = HoundOf(hound))
+                     if (!ai->m_smoldering)
+                         return true;

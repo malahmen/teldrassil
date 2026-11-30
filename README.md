@@ -452,10 +452,10 @@ bot in five a tank, one in five a healer, at this population.
   to apply to bots that exist already.
 
 teldrassil carries eighty changes to playerbots (`templates/patches/playerbots/`)
-and fourteen to the core (`templates/patches/mangos-classic/`), applied in order
+and sixteen to the core (`templates/patches/mangos-classic/`), applied in order
 before every build to the pinned upstreams - together they make kalimdor's tree
 exactly (checked: the stack on kalimdor's untouched import gives kalimdor
-`53d95b1` with its branches for Kamino 312, 313 and 327 merged in order, both trees; see the newest patches below). Sources that are
+`0c40eff`, both trees; see the newest patches below). Sources that are
 kalimdor itself (`PROVENANCE.md` at their root - `SOURCE_REPO`, or
 `SOURCE_DIR` on a kalimdor clone) commit their changes: nothing is applied to them or taken off, so a kalimdor branch ahead
 of the stack builds as it is (Kamino 290).
@@ -741,15 +741,19 @@ on `SSH_HOST` the server's image applies its own (Kamino 298).
   less, as the server - unsold items vanish instead of being mailed to a
   random bot - and buys only as its own character (`AhBot.GUID`), if set.
   (Kamino 273, 2026-11-09.)
-- **Ahead of kalimdor `main` (2026-11-30):** 0078-0080 are kalimdor branches
-  not merged yet, in this order: `fix/escort-summons`,
-  `fix/unseen-out-of-combat`, `fix/run-step-timing`. Merged in another order, or changed before
-  merging, they are made again from kalimdor's merges.
+- **core 0016:** a Molten Core Core Hound pack is its hounds in the fight,
+  not every hound within 40 yards - Magmadar's packs stand 24-28 yards
+  apart, and an idle hound of the next pack kept a downed pack reviving.
+  (Kamino 314, 2026-11-30.)
+- **core 0015:** the store of objects by guid erases only the leaving
+  object's own entry - removing a duplicate creature unregistered the one it
+  left, which then could not be targeted. (Kamino 315, 2026-11-30.)
 - **playerbots 0080:** each step of a dungeon run timed - as the leader
   reaches it, the log says how long the leg took and what the time went on:
   fighting, waiting on whom for what, the leader dead or eating, walking.
   A Wailing Caverns run took 1h30 to its first boss, 670 yards in.
-  (Kamino 327, 2026-11-30.)
+  (Kamino 327, 2026-11-30.) 0078-0080 and core 0015-0016 are kalimdor's
+  #2-#6, merged 2026-11-30 (`0c40eff`).
 - **playerbots 0079:** what fights a member that none of its group can see or
   target is dealt with out of the combat state too - an untargetable Deviate
   Shambler killed a party one by one. (Kamino 313, 2026-11-30.)
