@@ -36,14 +36,15 @@ which. Only `db-init --yes`, run by hand, replaces them.
 | --- | --- |
 | `source` | checks out cmangos-classic, playerbots and classic-db at pinned commits (`MANGOS_REF`, `PLAYERBOTS_REF`, `CLASSICDB_REF`; `source --update` moves to new pins) - or, with `SOURCE_REPO` set, clones one repository holding all three (and `zlib/`), such as kalimdor, at `SOURCE_REF` |
 | `build-image` | the one image for building, tools and running (Ubuntu 24.04) |
-| `build` | applies teldrassil's patches (`templates/patches/playerbots/` and `templates/patches/mangos-classic/`; already-applied ones are recognised, in a subfolder too; none to a kalimdor tree, which commits its own), then compiles with playerbots and the extractors. Sources with their own `zlib/` build with no network at all; otherwise zlib is fetched from GitHub |
+| `build` | applies teldrassil's patches (`templates/patches/playerbots/` and `templates/patches/mangos-classic/`; already-applied ones are recognised, in a subfolder too; none to a kalimdor tree, which commits its own), then compiles with playerbots and the extractors. Sources with their own `zlib/` build with no network at all; otherwise zlib is fetched from GitHub. `build --asan` makes an AddressSanitizer build beside it (see [Hunting memory errors](#hunting-memory-errors-addresssanitizer)) |
 | `extract` | dbc, maps, vmaps and mmaps from the 1.12.1 client (~20 minutes on many cores, ~2.4 GB) |
 | `db-init --yes` | a MariaDB container on 127.0.0.1 only, the four databases from classic-db with playerbots' tables (replacing any that exist, after dumping them to `~/.config/teldrassil/dumps/before-db-init-*.sql.gz`; if the dump fails, nothing is replaced), the realm's name and address, a console account for teldrassil; it removes cmangos' default accounts |
 | `configure` | `mangosd.conf`, `realmd.conf`, `aiplayerbot.conf` and `ahbot.conf` from their templates: the database, ports, the remote console on 127.0.0.1, the bot count. An existing file is kept unless `--force`, since `roster apply` edits them |
-| `create` | the realm and world server containers, restarted by podman if they crash |
+| `create` | the realm and world server containers, restarted by podman if they crash. `create --asan` and `create --normal` remake the world server's container alone, on the AddressSanitizer build or the normal one |
 
 Everything lives under `WORK_DIR` (default `~/.local/share/teldrassil`):
 `src/`, `build/`, `install/`, `data/`, `etc/`, `logs/` and `secrets/`
+(and `build-asan/` and `install-asan/` once `build --asan` has run)
 (owner-only: the database passwords and the console account). `remove --yes`
 deletes the server's containers; `--database` also deletes the database and
 its volume - every account and character.
@@ -93,6 +94,73 @@ its volume - every account and character.
   with the world server stopped, since a quest log lives in its memory.
 - **playerbots' commands:** the chat commands bots obey, from the server's own
   help texts, marked by who may use each.
+
+### Hunting memory errors (AddressSanitizer)
+
+A crash whose core shows freed memory being read - a creature, its AI or an
+object used after it was deleted - says where it was read, not who freed it.
+An AddressSanitizer (ASan) build says both: it holds freed memory back for a
+while, and the first read or write of it stops the server with a report
+holding three stacks - the bad access, where the memory was freed, and where it
+was allocated. The free stack is usually the answer.
+
+```sh
+./teldrassil.sh build --asan        # tens of minutes; the log is LOGS/build-asan.log
+./teldrassil.sh stop
+./teldrassil.sh create --asan       # the world server's container only
+./teldrassil.sh start
+# ...play, or leave the bots running, until it stops...
+ls "$WORK_DIR"/logs/asan.*          # one report per process that hit one
+./teldrassil.sh stop                # if it is still up
+./teldrassil.sh create --normal     # back to the normal build
+./teldrassil.sh start
+```
+
+- **`build --asan`** compiles the same sources (run it after a normal `build`,
+  so they are the code you mean to test) into `WORK_DIR/build-asan/` and
+  `WORK_DIR/install-asan/`: `RelWithDebInfo` (optimised, with debug info, so a
+  report names functions and lines), `-fsanitize=address
+  -fno-omit-frame-pointer`, no extractors. The normal build, its CMake cache
+  and its binary are not touched. `--clean` clears `build-asan/` only; as with
+  the normal build, the CMake cache is written once per build folder, so a
+  changed flag needs `--clean`.
+- **`create --asan`** replaces the world server's container (stopped first:
+  `stop`) with one on `install-asan/bin`, with `ASAN_OPTIONS` from the
+  `ASAN_OPTS` setting and **no restart policy** - after a report the server
+  stays down, as found. The realm server, the configs, the client data and the
+  logs are the same as before. **`create --normal`** puts the normal build
+  back, with its restart policy. `status` warns while the ASan build is the
+  one in place.
+- **`ASAN_OPTS`** (`set ASAN_OPTS ...`) defaults to
+  `log_path=/logs/asan:detect_leaks=0:quarantine_size_mb=1024:malloc_context_size=30`:
+  reports to `LOGS/asan.<pid>`; no leak report (a server's exit is all
+  "leaks", and leak checking wants ptrace in a container); 1 GB of freed memory
+  held back before it is reused (a read is caught only while its memory is
+  still held, so more catches later reads); 30 frames for the free and
+  allocation stacks. It takes effect at the next `create --asan`.
+- **Reading a report:** it starts `ERROR: AddressSanitizer:
+  heap-use-after-free` (or `heap-buffer-overflow`, ...), then `READ of size
+  ... by thread T..`, `freed by thread T.. here:` and `previously allocated by
+  thread T.. here:`, each a stack. A frame shown only as
+  `(mangosd+0x...)` is resolved with the build's debug info:
+  `addr2line -fCi -e WORK_DIR/install-asan/bin/mangosd 0x...`.
+- **It may stop on something else first.** Old C++ often frees with the wrong
+  form of delete, or defines a global twice: a first report of
+  `alloc-dealloc-mismatch` or `odr-violation` is a finding of its own; to look
+  past it, add `alloc_dealloc_mismatch=0` or `detect_odr_violation=0` to
+  `ASAN_OPTS` and `create --asan` again.
+- **The cost:** roughly twice the CPU time and two to three times the memory
+  (a world server of ~4.6 GB resident wants 10-15 GB; fewer bots, with
+  `roster`, if the host has not got it). Not for a server players rely on.
+- **What it cannot see:** a race where one thread reads just *before* another
+  frees. That is ThreadSanitizer's work, which cannot share a build with ASan
+  and is far slower (5-15 times) - not practical with hundreds of bots.
+- **The memory trim** (kalimdor's `AiPlayerbot.MemoryTrimInterval`, glibc's
+  `malloc_trim`) has nothing to do under ASan, which replaces the allocator;
+  it can stay as it is.
+- **Here only:** like the other provisioning commands, `build` and `create`
+  refuse a profile that points at another host or at a cluster (`SSH_HOST`,
+  `SERVER_KIND=kube`).
 
 ## Install / usage
 

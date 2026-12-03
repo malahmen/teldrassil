@@ -257,6 +257,10 @@ cmd_status() {
     printf '  %-24s %s\n' "$DB_CONTAINER" "$(_container_state "$DB_CONTAINER")"
     _is_kube || printf '  %-24s %s\n' "$REALM_CONTAINER" "$(_container_state "$REALM_CONTAINER")"
     printf '  %-24s %s\n' "$SERVER_CONTAINER" "$(_server_state)"
+    # 'create --asan': say so - twice as slow, and its reports are worth reading.
+    if ! _is_kube && _on_host "$PODMAN" container inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$SERVER_CONTAINER" 2>/dev/null | grep -q '^ASAN_OPTIONS='; then
+        warn "The world server runs the AddressSanitizer build ('create --asan'): reports go to LOGS/asan.<pid>; 'create --normal' goes back."
+    fi
     header "Ports"
     listening="$(_on_host ss -ltn 2>/dev/null | awk '{print $4}' || true)"
     for s in "$REALM_PORT" "$WORLD_PORT" "$RA_PORT"; do

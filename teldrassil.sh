@@ -55,7 +55,10 @@ Provision (from nothing to a running server; files under WORK_DIR):
   source [--update]             check out cmangos-classic, playerbots and classic-db
                                 at the pinned commits (MANGOS_REF, ...)
   build-image                   the build, tools and server image
-  build [--jobs N] [--clean]    apply teldrassil's playerbots patches, compile
+  build [--jobs N] [--clean] [--asan]
+                                apply teldrassil's playerbots patches, compile;
+                                --asan: an AddressSanitizer build of the same
+                                sources, in build-asan/ and install-asan/
   extract [--client PATH] [--force]
                                 maps, vmaps, mmaps and dbc from the 1.12.1 client
   db-init --yes                 the database container and the four databases
@@ -66,6 +69,9 @@ Provision (from nothing to a running server; files under WORK_DIR):
   configure [--force]           the server's config files from their templates;
                                 an existing one is kept unless --force
   create [--force]              the realm and world server containers
+  create --asan | --normal      remake the world server's container only, on the
+                                AddressSanitizer build or the normal one
+                                ('stop' first); reports go to LOGS/asan.<pid>
   remove --yes [--database]     delete the server's containers; --database also
                                 the database container and volume (everything)
 
