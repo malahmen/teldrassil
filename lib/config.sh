@@ -64,6 +64,7 @@ CONFIG_KEYS=(
     "DB_PORT=3307|the database's port, on 127.0.0.1 only"
     "DB_TIMEOUT=120|seconds provisioning waits for the database to answer"
     "BUILD_JOBS=0|compile jobs (0: one per CPU)"
+    "ASAN_OPTS=log_path=/logs/asan:detect_leaks=0:quarantine_size_mb=1024:malloc_context_size=30|the ASAN_OPTIONS of a world server made by 'create --asan' (reports to LOGS/asan.<pid>)"
     "REALM_NAME=Teldrassil|the realm's name in the realm list"
     "REALM_ADDRESS=127.0.0.1|the address clients connect to after login (this host's LAN address for LAN play)"
     "BOTS=100|random bots for a new configuration ('configure'); the roster can change it later"

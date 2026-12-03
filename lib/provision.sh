@@ -21,6 +21,8 @@ _paths() {
     SRC_DB="${SOURCE_DIR}/classic-db"
     BUILD_OUT="${WORK_DIR}/build"
     INSTALL="${WORK_DIR}/install"
+    BUILD_OUT_ASAN="${WORK_DIR}/build-asan"
+    INSTALL_ASAN="${WORK_DIR}/install-asan"
     DATA="${WORK_DIR}/data"
     LOGS="${WORK_DIR}/logs"
     SECRETS="${WORK_DIR}/secrets"
@@ -289,20 +291,38 @@ cmd_build_image() {
     success "Image ${BUILD_IMAGE} built."
 }
 
+# build --asan: an AddressSanitizer build of the same sources, in its own
+# build and install folders (BUILD_OUT_ASAN, INSTALL_ASAN), so the normal
+# build, its CMake cache and its binary are untouched. RelWithDebInfo, so a
+# report names functions and lines; no extractors (the data is extracted once,
+# by the normal build's). 'create --asan' runs it. Each report goes to
+# LOGS/asan.<pid> (ASAN_OPTS); see the README, "Hunting memory errors".
+ASAN_CFLAGS="-fsanitize=address -fno-omit-frame-pointer"
+
 cmd_build() {
-    local jobs="$BUILD_JOBS" clean=0
+    local jobs="$BUILD_JOBS" clean=0 asan=0
     while [[ $# -gt 0 ]]; do case "$1" in
         --jobs) _need_value "$@"; jobs="$2"; shift 2 ;;
         --clean) clean=1; shift ;;
+        --asan) asan=1; shift ;;
         *) error_exit "build: unknown flag $1" ;;
     esac; done
     [[ "$jobs" =~ ^[0-9]+$ ]] || error_exit "--jobs must be a number."
     (( jobs > 0 )) || jobs="$(nproc)"
     _paths; _require_image
+    # The build's kind: its folders, log and CMake flags. The cache is written
+    # once per build folder (below), so each kind keeps its own.
+    local out="$BUILD_OUT" inst="$INSTALL" log="${LOGS}/build.log" what="cmangos-classic with playerbots"
+    local cflags="-DCMAKE_BUILD_TYPE=Release -DBUILD_EXTRACTORS=ON"
+    if (( asan )); then
+        out="$BUILD_OUT_ASAN"; inst="$INSTALL_ASAN"; log="${LOGS}/build-asan.log"
+        what="cmangos-classic with playerbots and AddressSanitizer"
+        cflags="-DCMAKE_BUILD_TYPE=RelWithDebInfo -DBUILD_EXTRACTORS=OFF -DCMAKE_C_FLAGS='${ASAN_CFLAGS}' -DCMAKE_CXX_FLAGS='${ASAN_CFLAGS}' -DCMAKE_EXE_LINKER_FLAGS=-fsanitize=address -DCMAKE_SHARED_LINKER_FLAGS=-fsanitize=address"
+    fi
     [[ -d "$SRC_MANGOS" && -d "$SRC_PB" ]] || error_exit "No sources in ${SOURCE_DIR}: run 'source' first."
     _patch
-    if (( clean )) && [[ -d "$BUILD_OUT" ]]; then info "Clearing the build tree."; rm -r -- "${BUILD_OUT:?}"; fi
-    mkdir -p "$BUILD_OUT" "$INSTALL"
+    if (( clean )) && [[ -d "$out" ]]; then info "Clearing the build tree (${out})."; rm -r -- "${out:?}"; fi
+    mkdir -p "$out" "$inst"
     # playerbots sits inside the cmangos tree, where its CMake expects it.
     # cmangos fetches zlib from GitHub while configuring; sources with their
     # own zlib/ (kalimdor) are used instead, and then nothing needs the
@@ -312,20 +332,22 @@ cmd_build() {
     if [[ -f "${SOURCE_DIR}/zlib/zlib.h" ]]; then
         zlib=(-v "${SOURCE_DIR}/zlib:/src/zlib:ro,z"); net=(--network none)
         zflags="-DFETCHCONTENT_SOURCE_DIR_ZLIB=/src/zlib -DFETCHCONTENT_FULLY_DISCONNECTED=ON"
-        info "Compiling cmangos-classic with playerbots on ${jobs} jobs, offline, with the vendored zlib (the log is ${LOGS}/build.log)..."
+        info "Compiling ${what} on ${jobs} jobs, offline, with the vendored zlib (the log is ${log})..."
     else
-        info "Compiling cmangos-classic with playerbots on ${jobs} jobs (tens of minutes the first time; zlib is fetched from GitHub; the log is ${LOGS}/build.log)..."
+        info "Compiling ${what} on ${jobs} jobs (tens of minutes the first time; zlib is fetched from GitHub; the log is ${log})..."
     fi
-    _run_tools "${LOGS}/build.log" "${net[@]}" \
+    _run_tools "$log" "${net[@]}" \
         -v "${SRC_MANGOS}:/src/mangos-classic:z" -v "${SRC_PB}:/src/mangos-classic/src/modules/PlayerBots:z" "${zlib[@]}" \
-        -v "${BUILD_OUT}:/build:z" -v "${INSTALL}:/install:z" "$BUILD_IMAGE" bash -c "set -e
-            [[ -f /build/CMakeCache.txt ]] || cmake -S /src/mangos-classic -B /build -DCMAKE_BUILD_TYPE=Release \
-                -DCMAKE_INSTALL_PREFIX=/install -DBUILD_PLAYERBOTS=ON -DBUILD_EXTRACTORS=ON -DBUILD_AHBOT=OFF -DPCH=ON \
+        -v "${out}:/build:z" -v "${inst}:/install:z" "$BUILD_IMAGE" bash -c "set -e
+            [[ -f /build/CMakeCache.txt ]] || cmake -S /src/mangos-classic -B /build ${cflags} \
+                -DCMAKE_INSTALL_PREFIX=/install -DBUILD_PLAYERBOTS=ON -DBUILD_AHBOT=OFF -DPCH=ON \
                 -DFETCHCONTENT_SOURCE_DIR_PLAYERBOTS=/src/mangos-classic/src/modules/PlayerBots ${zflags}
             cmake --build /build -j${jobs}
             cmake --install /build"
-    [[ -x "${INSTALL}/bin/mangosd" && -x "${INSTALL}/bin/realmd" ]] || error_exit "The build ran but left no mangosd/realmd in ${INSTALL}/bin."
-    success "Built: ${INSTALL}/bin."
+    [[ -x "${inst}/bin/mangosd" && -x "${inst}/bin/realmd" ]] || error_exit "The build ran but left no mangosd/realmd in ${inst}/bin."
+    success "Built: ${inst}/bin."
+    (( asan )) && info "Run it with 'stop', 'create --asan', 'start'; back to the normal build with 'stop', 'create --normal', 'start'."
+    return 0
 }
 
 _data_ready() { [[ -d "${DATA}/dbc" && -d "${DATA}/maps" && -d "${DATA}/vmaps" && -d "${DATA}/mmaps" ]]; }
@@ -558,33 +580,51 @@ cmd_configure() {
     return 0
 }
 
+# _server_mounts [bin] — the server containers' mounts; bin is the folder of
+# binaries mounted at /install/bin (default: the normal build's).
 _server_mounts() {
-    SERVER_MOUNTS=(-v "${INSTALL}/bin:/install/bin:ro,z" -v "${ETC}:/install/etc:ro,z"
+    SERVER_MOUNTS=(-v "${1:-${INSTALL}/bin}:/install/bin:ro,z" -v "${ETC}:/install/etc:ro,z"
                    -v "${DATA}:/data:ro,z" -v "${LOGS}:/logs:z")
 }
 
+# create --asan | --normal: (re)make the world server's container only, on the
+# AddressSanitizer build ('build --asan') or the normal one; the realm server
+# is left as it is. The ASan container has ASAN_OPTIONS=ASAN_OPTS and no
+# restart policy: after a report the server stays down, as found.
 cmd_create() {
-    local force=0 c
+    local force=0 world="" c replace bin
     while [[ $# -gt 0 ]]; do case "$1" in
         --force) force=1; shift ;;
+        --asan|--normal) [[ -z "$world" || "$world" == "${1#--}" ]] || error_exit "create: --asan or --normal, not both."
+                         world="${1#--}"; shift ;;
         *) error_exit "create: unknown flag $1" ;;
     esac; done
     _paths; _require_image
     [[ -x "${INSTALL}/bin/mangosd" ]] || error_exit "No server in ${INSTALL}/bin: run 'build' first."
+    [[ "$world" != asan || -x "${INSTALL_ASAN}/bin/mangosd" ]] || error_exit "No AddressSanitizer server in ${INSTALL_ASAN}/bin: run 'build --asan' first."
     _data_ready || error_exit "No client data in ${DATA}: run 'extract' first."
     [[ -f "${ETC}/mangosd.conf" && -f "${ETC}/realmd.conf" ]] || error_exit "No config in ${ETC}: run 'configure' first."
     for c in "$REALM_CONTAINER" "$SERVER_CONTAINER"; do
+        replace="$force"
+        [[ "$c" == "$SERVER_CONTAINER" && -n "$world" ]] && replace=1
         if _container_exists "$c"; then
-            if (( ! force )); then info "${c}: exists (--force recreates it)."; continue; fi
+            if (( ! replace )); then info "${c}: exists (--force recreates it)."; continue; fi
             _container_running "$c" && error_exit "${c} is running: 'stop' first."
             "$PODMAN" rm "$c" >/dev/null
         fi
-        _server_mounts; _run_as
+        bin="${INSTALL}/bin"
+        [[ "$c" == "$SERVER_CONTAINER" && "$world" == asan ]] && bin="${INSTALL_ASAN}/bin"
+        _server_mounts "$bin"; _run_as
         # on-failure: a crash restarts it; a stop does not. They write their
         # logs to LOGS: under rootful docker, as the user (see _run_as).
         if [[ "$c" == "$REALM_CONTAINER" ]]; then
             "$PODMAN" create --name "$c" --network host --restart on-failure "${RUN_AS[@]}" "${SERVER_MOUNTS[@]}" -w /install/bin \
                 "$BUILD_IMAGE" ./realmd -c /install/etc/realmd.conf >/dev/null
+        elif [[ "$world" == asan ]]; then
+            "$PODMAN" create --name "$c" --network host "${RUN_AS[@]}" "${SERVER_MOUNTS[@]}" -w /install/bin \
+                -e "ASAN_OPTIONS=${ASAN_OPTS}" "$BUILD_IMAGE" ./mangosd -c /install/etc/mangosd.conf -a /install/etc/ahbot.conf >/dev/null
+            success "${c} created on the AddressSanitizer build (no restart policy; reports go to ${LOGS}/asan.<pid>)."
+            continue
         else
             "$PODMAN" create --name "$c" --network host --restart on-failure "${RUN_AS[@]}" "${SERVER_MOUNTS[@]}" -w /install/bin \
                 "$BUILD_IMAGE" ./mangosd -c /install/etc/mangosd.conf -a /install/etc/ahbot.conf >/dev/null
